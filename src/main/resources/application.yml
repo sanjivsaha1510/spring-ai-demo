@@ -1,0 +1,62 @@
+spring:
+  application:
+    name: rag-lab
+
+  # Boot can import a .properties-format file even if it isn't named *.properties
+  config:
+    import: optional:file:.env[.properties]
+
+  datasource:
+    url: jdbc:postgresql://neondb_owner:npg_aCc8IYnBmb5E@ep-steep-field-ao8cg6uh.c-2.ap-southeast-1.aws.neon.tech/neondb?sslmode=require&channel_binding=require
+    username: neondb_owner
+    password: npg_aCc8IYnBmb5E
+    hikari:
+      maximum-pool-size: 5        # free-tier cloud DBs cap connections
+      minimum-idle: 1
+      connection-timeout: 30000   # Neon "scale-to-zero" cold start can take a few seconds
+      idle-timeout: 300000
+
+  ai:
+    model:
+      chat: anthropic        # Claude handles chat
+      embedding: openai      # OpenAI still handles embeddings (RAG / pgvector)
+    anthropic:
+      api-key: ${ANTHROPIC_API_KEY}   # set in .env
+      chat:
+        model: claude-sonnet-5-5
+        max-tokens: 1024
+        # No temperature/top_p/top_k: Claude rejects non-default sampling values (HTTP 400)
+    openai:
+      api-key: ${OPEN_AI_API_KEY}
+      chat:
+        options:
+          model: gpt-4o-mini       # the "writer" model — Steps 7, 8
+          temperature: 0.2         # low = factual and consistent (explained below)
+      embedding:
+        options:
+          model: text-embedding-3-small   # the "meaning-to-numbers" model — Step 5
+
+    retry:
+      max-attempts: 3              # AI APIs throttle (HTTP 429); retry with backoff
+
+    vectorstore:
+      pgvector:
+        initialize-schema: false   # we create the schema by hand in Step 2, to understand it
+        index-type: HNSW
+        distance-type: COSINE_DISTANCE
+        dimensions: 1536           # MUST match the embedding model's output size
+        table-name: vector_store
+
+logging:
+  level:
+    org.springframework.ai.chat.client.advisor: DEBUG   # request/response via SimpleLoggerAdvisor
+    claude.http: DEBUG    # raw Claude API traffic; INFO = request/status lines only (bodies contain prompts)
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: always
